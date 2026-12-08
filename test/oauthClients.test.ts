@@ -1,7 +1,7 @@
 import { strict as assert } from 'node:assert'
 import { randomUUID } from 'node:crypto'
 import { after, before, describe, it } from 'node:test'
-import type { CreateOAuthClient, OAuthClientWithSecret } from '../index'
+import { type CreateOAuthClient, type OAuthClientWithSecret, requestAccessToken } from '../index'
 import Paradym from '../src/client'
 import { BASE_URL, WALLET_ID, X_ACCESS_TOKEN } from './constants'
 import { archivePresentationTemplate, createPresentationTemplate } from './fixtures'
@@ -317,5 +317,30 @@ describe('OAuth Client Role Assignments', () => {
     } finally {
       await archivePresentationTemplate(client, otherPresentationTemplate.id)
     }
+  })
+})
+
+describe('OAuth Client API access', () => {
+  it('can call the API as an OAuth client', async () => {
+    const client = new Paradym({ apiKey: X_ACCESS_TOKEN, baseUrl: BASE_URL })
+
+    await withOAuthClient(
+      client,
+      { roleAssignments: [{ role: 'editor', resource: { type: 'wallet', id: WALLET_ID } }] },
+      async ({ clientId, clientSecret }) => {
+        const path = { walletId: WALLET_ID, presentationTemplateId }
+
+        const managedClient = new Paradym({ clientId, clientSecret, baseUrl: BASE_URL })
+        const { data: presentationTemplate } = await managedClient.templates.presentations.get({ path })
+        assert.strictEqual(presentationTemplate.id, presentationTemplateId)
+
+        const accessTokenResponse = await requestAccessToken({ clientId, clientSecret, baseUrl: BASE_URL })
+        assert.strictEqual(accessTokenResponse.token_type, 'Bearer')
+
+        const accessTokenClient = new Paradym({ accessToken: accessTokenResponse.access_token, baseUrl: BASE_URL })
+        const { data: sameTemplate } = await accessTokenClient.templates.presentations.get({ path })
+        assert.strictEqual(sameTemplate.id, presentationTemplateId)
+      }
+    )
   })
 })

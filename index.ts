@@ -262,5 +262,6 @@ export type {
   X509CredentialTypeMatchers,
 } from './generated/wallets'
 
+export { type AccessTokenResponse, requestAccessToken } from './src/accessToken'
 export * from './src/client'
 export { isHmacValid } from './src/utils/isHmacValid'
