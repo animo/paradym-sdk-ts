@@ -31,7 +31,35 @@ import {
   WebhookSubscriptionsService,
 } from '../generated/wallets'
 import { createClient } from '../generated/wallets/client'
+import { createAccessTokenCache } from './accessToken'
 import { type BoundService, bindClient } from './utils/bindClient'
+
+export type ParadymOptions = {
+  /** The API URL, `https://api.paradym.id` by default. */
+  baseUrl?: string
+} & (
+  | {
+      /** A user's API key. */
+      apiKey: string
+      accessToken?: never
+      clientId?: never
+      clientSecret?: never
+    }
+  | {
+      /** An OAuth client's access token. It isn't refreshed: pass `clientId` and `clientSecret` for that. */
+      accessToken: string
+      apiKey?: never
+      clientId?: never
+      clientSecret?: never
+    }
+  | {
+      /** An OAuth client with API access. The SDK requests its access token, and a new one before it expires. */
+      clientId: string
+      clientSecret: string
+      apiKey?: never
+      accessToken?: never
+    }
+)
 
 export default class Paradym {
   wallets: BoundService<typeof WalletsService>
@@ -82,14 +110,27 @@ export default class Paradym {
   oauthClientSecrets: BoundService<typeof OAuthClientSecretsService>
   oauthClientRoleAssignments: BoundService<typeof OAuthClientRoleAssignmentsService>
 
-  constructor({ apiKey, baseUrl = 'https://api.paradym.id' }: { apiKey: string; baseUrl?: string }) {
+  constructor({ baseUrl = 'https://api.paradym.id', apiKey, accessToken, clientId, clientSecret }: ParadymOptions) {
+    const accessTokenCache =
+      clientId && clientSecret ? createAccessTokenCache({ clientId, clientSecret, baseUrl }) : undefined
+
     const client = createClient({
       baseUrl,
       throwOnError: true,
       headers: {
         'x-access-token': apiKey,
       },
+      // Called only for routes that accept an OAuth client's access token
+      auth: (auth) => (auth.scheme === 'bearer' ? (accessTokenCache?.get() ?? accessToken) : undefined),
     })
+
+    if (accessTokenCache) {
+      // The API can refuse a token before it expires, for example when its client lost API access and got it back
+      client.interceptors.response.use((response) => {
+        if (response.status === 401) accessTokenCache.clear()
+        return response
+      })
+    }
 
     this.wallets = bindClient(WalletsService, client)
     this.walletProfile = bindClient(WalletProfileService, client)
